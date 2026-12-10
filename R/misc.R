@@ -42,8 +42,9 @@ getUniques <- function(object, collapse=TRUE, silence=FALSE) {
   } else if(is.data.frame(object) && all(c("sequence", "abundance") %in% colnames(object))) {
     unqs <- as.integer(object$abundance)
     names(unqs) <- object$sequence
-  } else if(is.matrix(object) && is.numeric(object) && !any(is.na(colnames(object)))) { # Tabled sequences
-    unqs <- as.integer(colSums(object))
+  } else if(((is.matrix(object) && is.numeric(object)) || is(object, "dgCMatrix")) && !any(is.na(colnames(object)))) { # Tabled sequences
+    cs <- if(is(object, "dgCMatrix")) Matrix::colSums(object) else colSums(object)
+    unqs <- as.integer(cs)
     names(unqs) <- colnames(object)
   }
   else {

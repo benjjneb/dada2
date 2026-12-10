@@ -219,7 +219,11 @@ isBimeraDenovo <- function(unqs, minFoldParentOverAbundance = 2, minParentAbunda
 #' 
 isBimeraDenovoTable <- function(seqtab, minSampleFraction=0.9, ignoreNNegatives=1, minFoldParentOverAbundance = 1.5, minParentAbundance = 2, allowOneOff=FALSE, minOneOffParentDistance=4, maxShift=16, multithread=FALSE, verbose=FALSE) {
   sqs <- colnames(seqtab)
-  if(!(is.matrix(seqtab) && is.integer(seqtab) &&  !is.null(sqs))) {
+  is.sparse <- is(seqtab, "dgCMatrix")
+  if(!(((is.matrix(seqtab) && is.integer(seqtab)) || is.sparse) && !is.null(sqs))) {
+    stop("Input must be a valid sequence table.")
+  }
+  if(is.sparse && (any(is.na(seqtab@x)) || any(seqtab@x < 0))) {
     stop("Input must be a valid sequence table.")
   }
   if(any(duplicated(sqs))) stop("Duplicate sequences detected in input.")
@@ -233,14 +237,12 @@ isBimeraDenovoTable <- function(seqtab, minSampleFraction=0.9, ignoreNNegatives=
     warning("Invalid multithread parameter. Running as a single thread.")
     RcppParallel::setThreadOptions(numThreads = 1)
   }
-  bimdf <- C_table_bimera2(seqtab, sqs,
+  sp <- .asSparseSeqtab(seqtab, drop.zeros=FALSE)
+  bimdf <- C_table_bimera2(sp, sqs,
                            minFoldParentOverAbundance, minParentAbundance, allowOneOff, minOneOffParentDistance,
                            getDadaOpt("MATCH"), getDadaOpt("MISMATCH"), getDadaOpt("GAP_PENALTY"), maxShift)
 
-  is.bim <- function(nflag, nsam, minFrac, ignoreN) { 
-    nflag >= nsam || (nflag > 0 && nflag >= (nsam-ignoreN)*minFrac) 
-  }
-  bims.out <- mapply(is.bim, bimdf$nflag, bimdf$nsam, minFrac=minSampleFraction, ignoreN=ignoreNNegatives)
+  bims.out <- (bimdf$nflag >= bimdf$nsam) | (bimdf$nflag > 0L & bimdf$nflag >= (bimdf$nsam - ignoreNNegatives) * minSampleFraction)
   names(bims.out) <- sqs
     
   if(verbose) message("Identified ", sum(bims.out), " bimeras out of ", length(bims.out), " input sequences.")
@@ -313,23 +315,34 @@ removeBimeraDenovo <- function(unqs, method = "consensus", ..., verbose=FALSE) {
     } else if(is.data.frame(unqs[[i]]) && all(c("sequence", "abundance") %in% colnames(unqs[[i]]))) {
       bim <- isBimeraDenovo(unqs[[i]], ..., verbose=verbose)
       outs[[i]] <- unqs[[i]][!bim,]
-    } else if(is.matrix(unqs[[i]]) && !any(is.na(colnames(unqs[[i]])))) { # Tabled sequences
+    } else if((is.matrix(unqs[[i]]) || is(unqs[[i]], "dgCMatrix")) && !any(is.na(colnames(unqs[[i]])))) { # Tabled sequences
+      is.sparse <- is(unqs[[i]], "dgCMatrix")
       if(method == "pooled") {
         bim <- isBimeraDenovo(unqs[[i]], ..., verbose=verbose)
       } else if(method == "consensus") {
         bim <- isBimeraDenovoTable(unqs[[i]], ..., verbose=verbose)
-      } else if(method == "per-sample") {
-    		bim <- t(apply(unqs[[i]], 1, function(x) isBimeraDenovo(x, ..., verbose=verbose)))
-      } else {
+      } else if(method != "per-sample") {
         stop("Valid values for method: 'pooled', 'consensus', or 'per-sample'")
       }
       if (method %in% c("pooled", "consensus")) {
       	outs[[i]] <- unqs[[i]][,!bim,drop=FALSE]
       } else if (method %in% c("per-sample")) {
-      	outs[[i]] <- unqs[[i]]
-      	outs[[i]][which(bim, arr.ind=TRUE)] <- 0
-      	cbim <- colSums(outs[[i]])==0
-      	outs[[i]] <- outs[[i]][,!cbim,drop=FALSE]
+        tmat <- Matrix::t(.asSparseSeqtab(unqs[[i]]))
+        sqs <- colnames(unqs[[i]])
+        p <- tmat@p; ri <- tmat@i; xv <- tmat@x
+        for(s in seq_len(ncol(tmat))) {
+          if(p[s + 1L] > p[s]) {
+            idx <- (p[s] + 1L):p[s + 1L]
+            v <- as.integer(xv[idx])
+            names(v) <- sqs[ri[idx] + 1L]
+            sbim <- isBimeraDenovo(v, ..., verbose=verbose)
+            if(any(sbim)) xv[idx[sbim]] <- 0
+          }
+        }
+        tmat@x <- xv
+        sp.out <- Matrix::drop0(Matrix::t(tmat))
+        cbim <- Matrix::colSums(sp.out)==0
+        outs[[i]] <- .exportSeqtab(sp.out[,!cbim,drop=FALSE], keep.sparse=is.sparse)
       }
       else {
       	stop("Valid values for method: 'pooled', 'consensus', or 'per-sample'")
