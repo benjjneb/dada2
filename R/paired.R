@@ -121,20 +121,29 @@ mergePairs <- function(dadaF, derepF, dadaR, derepR, minOverlap = 12, maxMismatc
     rF <- dadaF[[i]]$map[mapF]
     rR <- dadaR[[i]]$map[mapR]
     
-    pairdf <- data.frame(sequence = "", abundance=0, forward=rF, reverse=rR)
-    ups <- unique(pairdf) # The unique forward/reverse pairs of denoised sequences
-    keep <- !is.na(ups$forward) & !is.na(ups$reverse)
-    ups <- ups[keep, ]
-    if (nrow(ups)==0) {
+    keep <- !is.na(rF) & !is.na(rR)
+    if (!any(keep)) {
         outnames <- c("sequence", "abundance", "forward", "reverse",
                       "nmatch", "nmismatch", "nindel", "prefer", "accept")
         ups <- data.frame(matrix(ncol = length(outnames), nrow = 0))
         names(ups) <- outnames
         if(verbose) {
-            message("No paired-reads (in ZERO unique pairings) successfully merged out of ", nrow(pairdf), " pairings) input.")
+            message("No paired-reads (in ZERO unique pairings) successfully merged out of ", length(rF), " pairings) input.")
         }
         return(ups)
     } else {
+        f <- rF[keep]
+        r <- rR[keep]
+        ord <- order(f, r)
+        fs <- f[ord]; rs <- r[ord]
+        starts <- which(c(TRUE, fs[-1L] != fs[-length(fs)] | rs[-1L] != rs[-length(rs)]))
+        abund <- diff(c(starts, length(ord) + 1L))
+        first <- ord[starts]
+        o <- order(first)
+        ups <- data.frame(sequence = "",
+                          abundance = abund[o],
+                          forward = f[first[o]],
+                          reverse = r[first[o]])
         Funqseq <- unname(as.character(dadaF[[i]]$clustering$sequence[ups$forward]))
         Runqseq <- rc(unname(as.character(dadaR[[i]]$clustering$sequence[ups$reverse])))
         if (justConcatenate == TRUE) {
@@ -171,9 +180,7 @@ mergePairs <- function(dadaF, derepF, dadaR, derepR, minOverlap = 12, maxMismatc
           # This function is only used here.
     }
     
-        # Add abundance and sequence to the output data.frame
-        tab <- table(pairdf$forward, pairdf$reverse)
-        ups$abundance <- tab[cbind(ups$forward, ups$reverse)]
+        # Mask rejected sequences in the output data.frame
         ups$sequence[!ups$accept] <- ""
         # Add columns from forward/reverse clustering
         propagateCol <- propagateCol[propagateCol %in% colnames(dadaF[[i]]$clustering)]
