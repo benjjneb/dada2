@@ -81,7 +81,7 @@ assignTaxonomy <- function(seqs, refFasta, minBoot=50, tryRC=FALSE, outputBootst
   }
   refs <- as.character(sread(refsr))
   tax <- as.character(id(refsr))
-  tax <- sapply(tax, function(x) gsub("^\\s+|\\s+$", "", x)) # Remove leading/trailing whitespace
+  tax <- gsub("^\\s+|\\s+$", "", tax) # Remove leading/trailing whitespace
   # Sniff and parse UNITE fasta format
   UNITE <- FALSE
   if(all(grepl("FU\\|re[pf]s", tax[1:10]))) {
@@ -101,19 +101,16 @@ assignTaxonomy <- function(seqs, refFasta, minBoot=50, tryRC=FALSE, outputBootst
     }
   }
   # Parse the taxonomies from the id string
-  tax.depth <- sapply(strsplit(tax, ";"), length)
+  tax.depth <- lengths(strsplit(tax, ";", fixed=TRUE))
   td <- max(tax.depth)
-  for(i in seq(length(tax))) {
-    if(tax.depth[[i]] < td) {
-      for(j in seq(td - tax.depth[[i]])) {
-        tax[[i]] <- paste0(tax[[i]], "_DADA2_UNSPECIFIED;")
-      }
-    }
+  to.pad <- tax.depth < td
+  if(any(to.pad)) {
+    tax[to.pad] <- paste0(tax[to.pad], strrep("_DADA2_UNSPECIFIED;", td - tax.depth[to.pad]))
   }
   # Create the integer maps from reference to type ("genus") and for each tax level
   genus.unq <- unique(tax)
   ref.to.genus <- match(tax, genus.unq)
-  tax.mat <- matrix(unlist(strsplit(genus.unq, ";")), ncol=td, byrow=TRUE)
+  tax.mat <- matrix(unlist(strsplit(genus.unq, ";", fixed=TRUE)), ncol=td, byrow=TRUE)
   tax.df <- as.data.frame(tax.mat)
   for(i in seq(ncol(tax.df))) {
     tax.df[,i] <- factor(tax.df[,i])
