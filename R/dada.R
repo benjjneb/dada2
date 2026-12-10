@@ -396,8 +396,8 @@ dada <- function(derep,
     
     # Get pseudo priors
     if(pseudo && nconsist >= 1) { # Don't bother if nconsist=0, i.e. max error init
-      st <- makeSequenceTable(clustering)
-      pseudo_priors <- colnames(st)[colSums(st>0) >= opts$PSEUDO_PREVALENCE | colSums(st) >= opts$PSEUDO_ABUNDANCE]
+      st <- .makeSparseSequenceTable(clustering, orderBy=NULL)
+      pseudo_priors <- colnames(st)[diff(Matrix::drop0(st)@p) >= opts$PSEUDO_PREVALENCE | Matrix::colSums(st) >= opts$PSEUDO_ABUNDANCE]
       rm(st)
     }
     

@@ -27,7 +27,8 @@ Imports:
     parallel (>= 3.2.0),
     IRanges (>= 2.6.0),
     XVector (>= 0.16.0),
-    BiocGenerics (>= 0.22.0)
+    BiocGenerics (>= 0.22.0),
+    Matrix
 Suggests:
     BiocStyle,
     knitr,
